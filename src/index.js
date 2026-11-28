@@ -3,6 +3,8 @@ import cors from "cors";
 import dotenv from "dotenv";
 import { toNodeHandler } from "better-auth/node";
 import healthRoutes from "./routes/health.routes.js";
+import studioRoutes from "./routes/studio.routes.js";
+import bookingRoutes from "./routes/booking.routes.js";
 import { connectDB, closeDB } from "./config/db.js";
 import { getAuth } from "./config/auth.js";
 
@@ -20,9 +22,9 @@ app.use(cors({
 }));
 
 // Better Auth Node Handler mounted at /api/auth/*splat (BEFORE express.json() as required by Better Auth)
-app.all("/api/auth/*splat", (req, res, next) => {
+app.all("/api/auth/*splat", async (req, res, next) => {
   try {
-    const auth = getAuth();
+    const auth = await getAuth();
     return toNodeHandler(auth)(req, res);
   } catch (err) {
     next(err);
@@ -34,6 +36,8 @@ app.use(express.json());
 
 // Application Routes
 app.use("/api", healthRoutes);
+app.use("/api/studios", studioRoutes);
+app.use("/api/bookings", bookingRoutes);
 
 // 404 Handler for undefined routes
 app.use((req, res, next) => {
@@ -84,9 +88,15 @@ function handleShutdown(signal) {
   }
 }
 
-process.on("SIGINT", () => handleShutdown("SIGINT"));
-process.on("SIGTERM", () => handleShutdown("SIGTERM"));
-
-startServer();
+// In Vercel serverless mode (VERCEL=1), skip traditional server startup:
+// - Do not call connectDB() at module import time (getDB() lazy-connects on first request).
+// - Do not call app.listen() (Vercel handles port binding internally).
+// - Do not register SIGINT/SIGTERM handlers (Vercel freezes processes without signals).
+// In local development, preserve the full startup and graceful shutdown behavior.
+if (process.env.VERCEL !== "1") {
+  process.on("SIGINT", () => handleShutdown("SIGINT"));
+  process.on("SIGTERM", () => handleShutdown("SIGTERM"));
+  startServer();
+}
 
 export default app;
