@@ -15,12 +15,21 @@ export async function getAuth() {
       const secret = process.env.BETTER_AUTH_SECRET || "studiospace_default_dev_secret_at_least_32_characters_long_123456";
       const baseURL = process.env.BETTER_AUTH_URL || "http://localhost:5000";
       const clientURL = process.env.CLIENT_URL || "http://localhost:3000";
+      const normalizedClientURL = clientURL.replace(/\/+$/, "");
 
       authInstance = betterAuth({
         database: mongodbAdapter(db),
         secret: secret,
         baseURL: baseURL,
         trustedOrigins: [clientURL],
+        onAPIError: {
+          errorURL: `${normalizedClientURL}/login`
+        },
+        account: {
+          accountLinking: {
+            requireLocalEmailVerified: true
+          }
+        },
         emailAndPassword: {
           enabled: true,
           autoSignIn: true
