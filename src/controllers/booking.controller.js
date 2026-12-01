@@ -256,3 +256,138 @@ export async function cancelBooking(req, res, next) {
     return next(err);
   }
 }
+
+/**
+ * 4. getHostBookings
+ * GET /api/bookings/host-bookings
+ * Protected by requireAuth — retrieves bookings for studios owned by the authenticated host.
+ */
+export async function getHostBookings(req, res, next) {
+  try {
+    if (!req.user || !req.user.id) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized: Active authenticated session required."
+      });
+    }
+
+    const db = await getDB();
+    await ensureBookingIndexes();
+
+    const bookings = await db
+      .collection(BOOKINGS_COLLECTION)
+      .find({ hostId: req.user.id })
+      .sort({ createdAt: -1 })
+      .toArray();
+
+    return res.status(200).json({
+      success: true,
+      count: bookings.length,
+      data: bookings
+    });
+  } catch (err) {
+    console.error("Error retrieving host bookings:", err);
+    return next(err);
+  }
+}
+
+/**
+ * 5. confirmBooking
+ * PATCH /api/bookings/:id/confirm
+ * Protected by requireFreshAuth — only the studio host can confirm a Pending booking.
+ * Prevents overlapping Confirmed bookings for the same studio.
+ */
+export async function confirmBooking(req, res, next) {
+  try {
+    if (!req.user || !req.user.id) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized: Active authenticated session required."
+      });
+    }
+
+    const { id } = req.params;
+
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid booking ID format."
+      });
+    }
+
+    const db = await getDB();
+    await ensureBookingIndexes();
+    const objectId = new ObjectId(id);
+
+    const existingBooking = await db.collection(BOOKINGS_COLLECTION).findOne({ _id: objectId });
+
+    if (!existingBooking) {
+      return res.status(404).json({
+        success: false,
+        message: "Booking not found."
+      });
+    }
+
+    if (existingBooking.hostId !== req.user.id) {
+      return res.status(403).json({
+        success: false,
+        message: "Forbidden: Only the studio host can confirm this booking."
+      });
+    }
+
+    if (existingBooking.status !== "Pending") {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot confirm booking with status '${existingBooking.status}'. Only 'Pending' bookings can be confirmed.`
+      });
+    }
+
+    // Check for overlapping Confirmed booking for the same studio
+    const conflictingBooking = await db.collection(BOOKINGS_COLLECTION).findOne({
+      _id: { $ne: objectId },
+      studioId: existingBooking.studioId,
+      status: "Confirmed",
+      startTime: { $lt: existingBooking.endTime },
+      endTime: { $gt: existingBooking.startTime }
+    });
+
+    if (conflictingBooking) {
+      return res.status(409).json({
+        success: false,
+        message: "Conflict: Another confirmed booking already overlaps with this time slot."
+      });
+    }
+
+    const now = new Date();
+    const confirmedBooking = await db.collection(BOOKINGS_COLLECTION).findOneAndUpdate(
+      {
+        _id: objectId,
+        hostId: req.user.id,
+        status: "Pending"
+      },
+      {
+        $set: {
+          status: "Confirmed",
+          updatedAt: now
+        }
+      },
+      { returnDocument: "after" }
+    );
+
+    if (!confirmedBooking) {
+      return res.status(409).json({
+        success: false,
+        message: "Booking status changed concurrently and could not be confirmed."
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Booking confirmed successfully.",
+      data: confirmedBooking
+    });
+  } catch (err) {
+    console.error("Error confirming booking:", err);
+    return next(err);
+  }
+}
