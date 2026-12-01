@@ -83,7 +83,7 @@ export async function createStudio(req, res, next) {
  */
 export async function getAllStudios(req, res, next) {
   try {
-    const { category, search, minPrice, maxPrice } = req.query;
+    const { category, search, minPrice, maxPrice, limit } = req.query;
     const filter = {};
 
     // Category filter validation
@@ -154,14 +154,32 @@ export async function getAllStudios(req, res, next) {
       if (parsedMax !== null) filter.hourlyRate.$lte = parsedMax;
     }
 
+    // Optional limit query parameter (e.g. ?limit=6 for Featured Studios)
+    let parsedLimit = null;
+    if (limit !== undefined && limit !== "") {
+      const numLimit = Number(limit);
+      if (!Number.isInteger(numLimit) || numLimit < 1 || numLimit > 50) {
+        return res.status(400).json({
+          success: false,
+          message: "limit must be a whole integer between 1 and 50."
+        });
+      }
+      parsedLimit = numLimit;
+    }
+
     const db = await getDB();
 
     // Fix 2: Exclude hostEmail from public listing response
-    const studios = await db
+    let cursor = db
       .collection(COLLECTION_NAME)
       .find(filter, { projection: { hostEmail: 0 } })
-      .sort({ createdAt: -1 })
-      .toArray();
+      .sort({ createdAt: -1 });
+
+    if (parsedLimit !== null) {
+      cursor = cursor.limit(parsedLimit);
+    }
+
+    const studios = await cursor.toArray();
 
     return res.status(200).json({
       success: true,

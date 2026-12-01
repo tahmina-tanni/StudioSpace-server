@@ -209,6 +209,34 @@ export function validateStudioInput(data, isPartial = false) {
     sanitizedData.features = [];
   }
 
+  // 11. Gallery Images validation (optional array of valid HTTP/HTTPS URLs)
+  if (Object.prototype.hasOwnProperty.call(data, "galleryImages")) {
+    if (!Array.isArray(data.galleryImages)) {
+      errors.galleryImages = "galleryImages must be an array of image URLs.";
+    } else if (data.galleryImages.length > 8) {
+      errors.galleryImages = "galleryImages cannot contain more than 8 URLs.";
+    } else {
+      const validGallery = [];
+      let hasInvalidUrl = false;
+
+      for (const urlItem of data.galleryImages) {
+        if (!isValidUrl(urlItem)) {
+          hasInvalidUrl = true;
+          break;
+        }
+        validGallery.push(urlItem.trim());
+      }
+
+      if (hasInvalidUrl) {
+        errors.galleryImages = "All galleryImages entries must be valid HTTP or HTTPS URLs.";
+      } else {
+        sanitizedData.galleryImages = Array.from(new Set(validGallery));
+      }
+    }
+  } else if (!isPartial) {
+    sanitizedData.galleryImages = [];
+  }
+
   return {
     isValid: Object.keys(errors).length === 0,
     errors,
